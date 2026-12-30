@@ -27,6 +27,18 @@ model SatelliteFeatures {
   restEnabled Boolean
   mdnsEnabled Boolean
 
+  encryptionState        String?  @db.VarChar(16) // disconnected/negotiating/plaintext/encrypted
+  encryptionRequired     Boolean?
+  pinServerKeyOnFirstUse Boolean?
+  trustedServerCount     Int?
+
+  authAdminAccounts    Int?
+  authReadonlyAccounts Int?
+  restAllowAnyHost     Boolean?
+
+  bitmapCacheSize   String?  @db.VarChar(16) // off/low/medium/high
+  bitmapCacheActive Boolean?
+
   @@unique([user_id])
   @@index([app_version])
   @@index([updatedAt])

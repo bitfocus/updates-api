@@ -49,6 +49,58 @@ const SatelliteUsageFeatures = z
       .describe("Indicates if mDNS announcements are enabled"),
 
     // Note: new fields MUST be optional, to avoid breaking reporting from older clients
+
+    encryptionState: z
+      .string()
+      .describe(
+        "State of the connection to Companion (eg disconnected, negotiating, plaintext, encrypted)"
+      )
+      .optional(),
+    encryptionRequired: z
+      .boolean()
+      .describe("Whether Satellite refuses unencrypted connections")
+      .optional(),
+    pinServerKeyOnFirstUse: z
+      .boolean()
+      .describe("Whether Companion's key is pinned the first time it connects")
+      .optional(),
+    trustedServerCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Number of Companion keys this installation trusts")
+      .optional(),
+
+    authAccounts: z
+      .object({
+        admin: z
+          .number()
+          .int()
+          .nonnegative()
+          .describe("Number of admin login accounts"),
+        readonly: z
+          .number()
+          .int()
+          .nonnegative()
+          .describe("Number of readonly login accounts"),
+      })
+      .describe(
+        "Number of login accounts for each role. Both 0 means logins aren't set up"
+      )
+      .optional(),
+    restAllowAnyHost: z
+      .boolean()
+      .describe("Whether the HTTP API accepts requests for any Host header")
+      .optional(),
+
+    bitmapCacheSize: z
+      .string()
+      .describe("Bitmap cache setting (eg off, low, medium, high)")
+      .optional(),
+    bitmapCacheActive: z
+      .boolean()
+      .describe("Whether the connected Companion negotiated the bitmap cache")
+      .optional(),
   })
   .describe("Feature usage details");
 

@@ -40,6 +40,19 @@ export async function writeSatelliteFeatures(
 
     restEnabled: features.restEnabled,
     mdnsEnabled: features.mdnsEnabled,
+
+    // Older clients don't report these, so they are stored as null
+    encryptionState: features.encryptionState?.slice(0, 16) ?? null,
+    encryptionRequired: features.encryptionRequired ?? null,
+    pinServerKeyOnFirstUse: features.pinServerKeyOnFirstUse ?? null,
+    trustedServerCount: features.trustedServerCount ?? null,
+
+    authAdminAccounts: features.authAccounts?.admin ?? null,
+    authReadonlyAccounts: features.authAccounts?.readonly ?? null,
+    restAllowAnyHost: features.restAllowAnyHost ?? null,
+
+    bitmapCacheSize: features.bitmapCacheSize?.slice(0, 16) ?? null,
+    bitmapCacheActive: features.bitmapCacheActive ?? null,
   };
 
   const existing = await prisma.satelliteFeatures.findUnique({

@@ -199,3 +199,169 @@ describe("POST /companion/old-metrics", () => {
     expect(JSON.stringify(ctx.db.calls)).not.toContain('"undefined"');
   });
 });
+
+describe("POST /satellite/detailed-usage", () => {
+  const satelliteUsageBody = {
+    id: "3f6c1a2e-8b7d-4e0a-9c55-2d1f0b7e4a91",
+    app: { name: "satellite", version: "3.8.0", build: "3.8.0" },
+    os: { platform: "linux", arch: "arm64", release: "6.12.25+rpt-rpi-v8" },
+    uptime: 7200.51,
+    surfacePlugins: [
+      {
+        moduleId: "elgato-stream-deck",
+        version: "1.5.2",
+        enabled: true,
+        connectedSurfaces: 2,
+      },
+    ],
+    features: {
+      distribution: "installer",
+      remoteProtocol: "tcp",
+      connected: true,
+      companionVersion: "5.1.2+10019-stable-98d5d4e1a1",
+      companionApiVersion: "1.10.0",
+      restEnabled: true,
+      mdnsEnabled: true,
+    },
+  };
+
+  const extendedFeatures = {
+    encryptionState: "encrypted",
+    encryptionRequired: true,
+    pinServerKeyOnFirstUse: false,
+    trustedServerCount: 2,
+    authAccounts: { admin: 1, readonly: 3 },
+    restAllowAnyHost: false,
+    bitmapCacheSize: "medium",
+    bitmapCacheActive: true,
+  };
+
+  function featuresWrite() {
+    const call = ctx.db.calls.find(
+      (c) => c.model === "satelliteFeatures" && c.method === "createMany",
+    );
+    return (call?.args as any)?.data;
+  }
+
+  test("accepts the payload without the new features, storing them as null", async () => {
+    const res = await post("/satellite/detailed-usage", satelliteUsageBody);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toEqual({ ok: true });
+
+    expect(featuresWrite()).toMatchObject({
+      distribution: "installer",
+      restEnabled: true,
+      encryptionState: null,
+      encryptionRequired: null,
+      pinServerKeyOnFirstUse: null,
+      trustedServerCount: null,
+      authAdminAccounts: null,
+      authReadonlyAccounts: null,
+      restAllowAnyHost: null,
+      bitmapCacheSize: null,
+      bitmapCacheActive: null,
+    });
+  });
+
+  test("accepts and stores the new features", async () => {
+    const res = await post("/satellite/detailed-usage", {
+      ...satelliteUsageBody,
+      features: { ...satelliteUsageBody.features, ...extendedFeatures },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toEqual({ ok: true });
+
+    expect(featuresWrite()).toMatchObject({
+      encryptionState: "encrypted",
+      encryptionRequired: true,
+      pinServerKeyOnFirstUse: false,
+      trustedServerCount: 2,
+      authAdminAccounts: 1,
+      authReadonlyAccounts: 3,
+      restAllowAnyHost: false,
+      bitmapCacheSize: "medium",
+      bitmapCacheActive: true,
+    });
+  });
+
+  test("accepts unknown values for the string states", async () => {
+    const res = await post("/satellite/detailed-usage", {
+      ...satelliteUsageBody,
+      features: {
+        ...satelliteUsageBody.features,
+        encryptionState: "some-future-state-with-a-long-name",
+        bitmapCacheSize: "huge",
+      },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(featuresWrite()).toMatchObject({
+      encryptionState: "some-future-stat", // clamped to the column length
+      bitmapCacheSize: "huge",
+    });
+  });
+
+  test.each([
+    ["a negative count", { trustedServerCount: -1 }],
+    ["a fractional count", { trustedServerCount: 1.5 }],
+    ["a string instead of a boolean", { encryptionRequired: "yes" }],
+    ["a number instead of a string", { bitmapCacheSize: 2 }],
+    ["a negative account count", { authAccounts: { admin: -1, readonly: 0 } }],
+    ["authAccounts missing readonly", { authAccounts: { admin: 1 } }],
+  ])("rejects %s", async (_name, extra) => {
+    const res = await post("/satellite/detailed-usage", {
+      ...satelliteUsageBody,
+      features: { ...satelliteUsageBody.features, ...extra },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(ctx.db.calls).toEqual([]);
+  });
+
+  test("rejects an unknown top-level field", async () => {
+    const res = await post("/satellite/detailed-usage", {
+      ...satelliteUsageBody,
+      somethingNew: true,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(ctx.db.calls).toEqual([]);
+  });
+
+  // Only the top level of the body is strict, nested objects drop unknown fields instead
+  test("drops unknown fields inside features", async () => {
+    const res = await post("/satellite/detailed-usage", {
+      ...satelliteUsageBody,
+      features: {
+        ...satelliteUsageBody.features,
+        somethingNew: true,
+        authAccounts: { admin: 1, readonly: 0, guest: 1 },
+      },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const data = featuresWrite();
+    expect(data).not.toHaveProperty("somethingNew");
+    expect(JSON.stringify(ctx.db.calls)).not.toContain("guest");
+    expect(data).toMatchObject({ authAdminAccounts: 1, authReadonlyAccounts: 0 });
+  });
+
+  test("publishes the new features in the OpenAPI spec", async () => {
+    const res = await ctx.app.instance.inject({
+      method: "GET",
+      url: "/docs/json",
+    });
+    expect(res.statusCode).toBe(200);
+
+    const features =
+      res.json().paths["/satellite/detailed-usage"].post.requestBody.content[
+        "application/json"
+      ].schema.properties.features;
+    expect(Object.keys(features.properties)).toEqual(
+      expect.arrayContaining(Object.keys(extendedFeatures)),
+    );
+    for (const key of Object.keys(extendedFeatures)) {
+      expect(features.required).not.toContain(key);
+    }
+    expect(features.properties.authAccounts.required).toEqual([
+      "admin",
+      "readonly",
+    ]);
+  });
+});
